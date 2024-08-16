@@ -14,9 +14,9 @@ class Question(models.Model):
 class Option(models.Model):
     question = models.ForeignKey(Question, related_name='options', on_delete=models.CASCADE)
     text = models.CharField(max_length=255)
-    votes = models.IntegerField(default=0)
+    votes_count = models.IntegerField(default=0)  
 
 class Vote(models.Model):
-    option = models.ForeignKey(Option, related_name='votes', on_delete=models.CASCADE)
-    voter_id = models.CharField(max_length=255)  # Can be used for tracking anonymous voters
+    option = models.ForeignKey(Option, related_name='votes', on_delete=models.CASCADE)  
+    voter_id = models.CharField(max_length=255)
     voted_at = models.DateTimeField(auto_now_add=True)
