@@ -10,7 +10,11 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.1/ref/settings/
 """
 
+import os
 from pathlib import Path
+
+import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -20,12 +24,35 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/5.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-w^h8m67x&+l%m8zv8f^tn&e+_o_j1y7o1i(0u$st4z#1*66#w1'
+# Set DJANGO_SECRET_KEY in production. The fallback is only for local development.
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'django-insecure-local-dev-only-change-me')
+
+# Vercel sets VERCEL=1 in builds and functions.
+ON_VERCEL = bool(os.environ.get('VERCEL'))
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# Defaults to on locally and off on Vercel.
+DEBUG = os.environ.get('DJANGO_DEBUG', 'False' if ON_VERCEL else 'True').lower() in ('1', 'true', 'yes')
 
-ALLOWED_HOSTS = []
+if ON_VERCEL and SECRET_KEY.startswith('django-insecure-'):
+    raise ImproperlyConfigured('Set the DJANGO_SECRET_KEY environment variable in Vercel.')
+
+
+def _env_list(name, default=''):
+    return [x.strip() for x in os.environ.get(name, default).split(',') if x.strip()]
+
+
+# Extra hosts (e.g. a custom domain) go in DJANGO_ALLOWED_HOSTS, comma-separated.
+ALLOWED_HOSTS = _env_list('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1')
+
+if ON_VERCEL:
+    # Deployment, branch and production URLs that Vercel exposes to the function.
+    for var in ('VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL'):
+        if os.environ.get(var):
+            ALLOWED_HOSTS.append(os.environ[var])
+
+# Needed for the Django admin login over HTTPS.
+CSRF_TRUSTED_ORIGINS = [f'https://{h}' for h in ALLOWED_HOSTS if h not in ('localhost', '127.0.0.1')]
 
 
 # Application definition
@@ -37,12 +64,15 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    'voting',
+    'corsheaders',
     'rest_framework',
+    'voting',
 ]
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
+    'corsheaders.middleware.CorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -75,11 +105,20 @@ WSGI_APPLICATION = 'backend.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.1/ref/settings/#databases
 
+# Uses DATABASE_URL (or POSTGRES_URL, which Vercel's Postgres integrations also set)
+# when present, otherwise a local SQLite file.
+DATABASE_URL = os.environ.get('DATABASE_URL') or os.environ.get('POSTGRES_URL')
+
+if ON_VERCEL and not DATABASE_URL:
+    # Vercel's filesystem is read-only and not shared between requests, so SQLite can't work there.
+    raise ImproperlyConfigured('Connect a Postgres database to the Vercel project (DATABASE_URL).')
+
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-    }
+    'default': dj_database_url.parse(
+        DATABASE_URL or f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
+        # Serverless functions shouldn't hold connections open between requests.
+        conn_max_age=0 if ON_VERCEL else 600,
+    )
 }
 
 
@@ -117,9 +156,30 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.1/howto/static-files/
 
-STATIC_URL = 'static/'
+# Not /static/, which the React build uses. WhiteNoise serves the admin and DRF assets
+# straight from the installed packages, so no collectstatic step is needed.
+STATIC_URL = 'django-static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+WHITENOISE_USE_FINDERS = True
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.1/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+
+# CORS: only needed if the frontend is hosted on a different domain than the API.
+# On Vercel both share one domain. Comma-separated list of origins.
+CORS_ALLOWED_ORIGINS = _env_list('CORS_ALLOWED_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000')
+
+# The API is anonymous; no session auth means no CSRF tokens needed.
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': [],
+    'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.AllowAny'],
+    'UNAUTHENTICATED_USER': None,
+}
+
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True

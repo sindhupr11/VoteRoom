@@ -1,66 +1,145 @@
-from rest_framework import viewsets
-from .models import Room, Question, Option, Vote
-from .serializers import RoomSerializer, QuestionSerializer, OptionSerializer, VoteSerializer
-from rest_framework.decorators import action
-from rest_framework.response import Response
+import secrets
+
+from django.db import IntegrityError, transaction
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import status
+from rest_framework.decorators import api_view
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.response import Response
 
-class RoomViewSet(viewsets.ModelViewSet):
-    queryset = Room.objects.all()
-    serializer_class = RoomSerializer
+from .models import Option, Question, Room, Vote
+from .serializers import (
+    QuestionCreateSerializer,
+    QuestionSerializer,
+    RoomCreateSerializer,
+    RoomSerializer,
+    RoomUpdateSerializer,
+    VoteSerializer,
+)
 
-class OptionViewSet(viewsets.ModelViewSet):
-    queryset = Option.objects.all()
-    serializer_class = OptionSerializer
+HOST_HEADER = 'X-Host-Token'
 
-    def list(self, request, *args, **kwargs):
-        options = self.get_queryset()
-        serializer = self.get_serializer(options, many=True)
-        return Response(serializer.data)
-    
-    @action(detail=False, methods=['get'], url_path='votes-count/(?P<question_id>\d+)')
-    def get_votes_count(self, request, question_id=None):
-        options = Option.objects.filter(question_id=question_id)
-        data = [
-            {'option_id': option.id, 'votes_count': option.votes_count}
-            for option in options
-        ]
-        return Response(data)
 
-class VoteViewSet(viewsets.ModelViewSet):
-    queryset = Vote.objects.all()
-    serializer_class = VoteSerializer
+def is_host(request, room):
+    token = request.headers.get(HOST_HEADER, '')
+    return bool(token) and secrets.compare_digest(token, room.host_token)
 
-    class Meta:
-        model = Vote
-        fields = ['question_id', 'option_id']
 
-    def create(self, request, *args, **kwargs):
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        self.perform_create(serializer)
-        return Response({"message": "Vote has been recorded"}, status=201)
+def require_host(request, room):
+    if not is_host(request, room):
+        raise PermissionDenied('Only the host of this room can do that.')
 
-    @action(detail=False, methods=['get'], url_path='(?P<question_id>\d+)')
-    def get_votes_by_question(self, request, question_id=None):
-        votes = Vote.objects.filter(question_id=question_id)
-        serializer = VoteSerializer(votes, many=True)
-        return Response(serializer.data)
 
-class QuestionViewSet(viewsets.ModelViewSet):
-    queryset = Question.objects.all()
-    serializer_class = QuestionSerializer
+def get_room(code):
+    return get_object_or_404(Room.objects.prefetch_related('questions__options'), code=code.upper())
 
-    @action(detail=True, methods=['post'])
-    def set_live(self, request, pk=None):
-        question = self.get_object()
+
+def room_response(request, room, status_code=status.HTTP_200_OK):
+    host = is_host(request, room)
+    voter = request.query_params.get('voter')
+    my_votes = (
+        dict(Vote.objects.filter(question__room=room, voter_id=voter).values_list('question_id', 'option_id'))
+        if voter
+        else {}
+    )
+    data = RoomSerializer(room, context={'is_host': host, 'my_votes': my_votes}).data
+    data['is_host'] = host
+    return Response(data, status=status_code)
+
+
+@api_view(['POST'])
+def create_room(request):
+    """POST /api/rooms/ {name?} -> room including its host_token (shown only once)."""
+    serializer = RoomCreateSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    room = serializer.save()
+    return Response(RoomCreateSerializer(room).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(['GET', 'PATCH', 'DELETE'])
+def room_detail(request, code):
+    """
+    GET    /api/rooms/<code>/?voter=<id>  room, questions and (where allowed) results
+    PATCH  /api/rooms/<code>/ {name}      host only
+    DELETE /api/rooms/<code>/             host only
+    """
+    room = get_room(code)
+    if request.method == 'GET':
+        return room_response(request, room)
+
+    require_host(request, room)
+    if request.method == 'DELETE':
+        room.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    serializer = RoomUpdateSerializer(room, data=request.data, partial=True)
+    serializer.is_valid(raise_exception=True)
+    serializer.save()
+    return room_response(request, get_room(code))
+
+
+@api_view(['POST'])
+def add_question(request, code):
+    """POST /api/rooms/<code>/questions/ {text, options: [...]} (host only)."""
+    room = get_room(code)
+    require_host(request, room)
+    serializer = QuestionCreateSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    with transaction.atomic():
+        question = Question.objects.create(room=room, text=serializer.validated_data['text'])
+        Option.objects.bulk_create(Option(question=question, text=t) for t in serializer.validated_data['options'])
+    return Response(
+        QuestionSerializer(question, context={'is_host': True}).data,
+        status=status.HTTP_201_CREATED,
+    )
+
+
+def get_hosted_question(request, pk):
+    question = get_object_or_404(Question.objects.select_related('room'), pk=pk)
+    require_host(request, question.room)
+    return question
+
+
+@api_view(['DELETE'])
+def question_detail(request, pk):
+    """DELETE /api/questions/<id>/ (host only)."""
+    get_hosted_question(request, pk).delete()
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@api_view(['POST'])
+def question_action(request, pk, action):
+    """POST /api/questions/<id>/<open|close|reset>/ (host only)."""
+    question = get_hosted_question(request, pk)
+    if action == 'open':
         question.is_live = True
-        question.save()
-        return Response({'status': 'Question is now live'})
-
-    @action(detail=True, methods=['post'])
-    def set_unlive(self, request, pk=None):
-        question = self.get_object()
+        question.opened_at = question.opened_at or timezone.now()
+        question.save(update_fields=['is_live', 'opened_at'])
+    elif action == 'close':
         question.is_live = False
-        question.save()
-        return Response({'status': 'Question is no longer live'})
+        question.save(update_fields=['is_live'])
+    elif action == 'reset':
+        with transaction.atomic():
+            question.votes.all().delete()
+            question.options.update(votes_count=0)
+    question = Question.objects.prefetch_related('options').get(pk=question.pk)
+    return Response(QuestionSerializer(question, context={'is_host': True}).data)
+
+
+@api_view(['POST'])
+def cast_vote(request):
+    """POST /api/votes/ {option, voter_id}: one vote per voter per question."""
+    serializer = VoteSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    option = serializer.validated_data['option']
+    try:
+        with transaction.atomic():
+            Vote.objects.create(
+                option=option,
+                question=option.question,
+                voter_id=serializer.validated_data['voter_id'],
+            )
+    except IntegrityError:
+        return Response({'detail': 'You already voted on this question.'}, status=status.HTTP_409_CONFLICT)
+    return Response({'question': option.question_id, 'option': option.id}, status=status.HTTP_201_CREATED)

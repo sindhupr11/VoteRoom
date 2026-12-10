@@ -1,18 +1,12 @@
-from django.urls import path, include
-from rest_framework.routers import DefaultRouter
-from .views import RoomViewSet, QuestionViewSet, OptionViewSet, VoteViewSet
+from django.urls import path, re_path
 
-router = DefaultRouter()
-router.register(r'rooms', RoomViewSet)
-router.register(r'questions', QuestionViewSet)
-router.register(r'options', OptionViewSet)
-router.register(r'votes', VoteViewSet)
+from . import views
 
 urlpatterns = [
-    path('', include(router.urls)),
-]
-
-urlpatterns += [
-    path('questions/<int:pk>/set_live/', QuestionViewSet.as_view({'post': 'set_live'})),
-    path('questions/<int:pk>/set_unlive/', QuestionViewSet.as_view({'post': 'set_unlive'})),
+    path('rooms/', views.create_room),
+    path('rooms/<str:code>/', views.room_detail),
+    path('rooms/<str:code>/questions/', views.add_question),
+    path('questions/<int:pk>/', views.question_detail),
+    re_path(r'^questions/(?P<pk>\d+)/(?P<action>open|close|reset)/$', views.question_action),
+    path('votes/', views.cast_vote),
 ]

@@ -1,0 +1,6 @@
+.github
+**/__pycache__
+**/*.sqlite3
+backend/staticfiles
+frontend/node_modules
+frontend/build
