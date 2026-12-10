@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import api, { CODE_RE, errorMessage, forgetHostedRoom, getHostedRooms, normalizeCode, saveHostedRoom } from '../api';
 
 function formatDate(iso) {
@@ -16,6 +16,14 @@ function Home() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
   const [rooms, setRooms] = useState(getHostedRooms);
+  // Set by the host page after deleting a room.
+  const location = useLocation();
+  const [deletedRoom] = useState(location.state?.deletedRoom);
+
+  useEffect(() => {
+    // Clear the navigation state so a refresh doesn't show the notice again.
+    if (deletedRoom) window.history.replaceState({}, '');
+  }, [deletedRoom]);
 
   const join = async (e) => {
     e.preventDefault();
@@ -54,6 +62,11 @@ function Home() {
 
   return (
     <div className="home">
+      {deletedRoom && (
+        <p className="deleted-note" role="status">
+          Deleted “{deletedRoom}” and all its votes.
+        </p>
+      )}
       <section className="home-intro">
         <h1 className="display">Put it to a vote.</h1>
         <p className="lede">

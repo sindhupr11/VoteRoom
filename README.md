@@ -10,9 +10,9 @@ Anonymous, real-time voting for small groups. A host creates a room, adds multip
 
 1. **Create a room** on the home page. You get a 6-character code such as `K7P2QX`, which is easy to read out or type on a phone.
 2. **Write questions** with 2–10 options each. New questions are drafts that voters can't see.
-3. **Share the room.** Show the code or the QR code, or open the **presenter view** on a projector.
-4. **Open voting** on a question. Voters at `yoursite/K7P2QX` tap an option and cast their vote. Results update live every few seconds.
-5. **Close voting** to show the final results. You can also reopen a question, clear its votes or delete it.
+3. **Share the room.** Show the code or the QR code, or send the voter link.
+4. **Open voting** on one question, or press **Open all** to open every question at once. Voters at `yoursite/K7P2QX` see each open question, tap an option and cast their vote. Results update live every few seconds.
+5. **Close voting** on one question, or press **Close all**, to show the final results. You can also reopen a question, clear its votes or delete it.
 
 ### Features
 
@@ -20,7 +20,6 @@ Anonymous, real-time voting for small groups. A host creates a room, adds multip
 - **One vote per device per question**, enforced by the server.
 - **Results stay hidden** from a voter until they've voted, so early numbers don't sway anyone. Hosts always see them.
 - **Voter page:** shows the open questions and the results of earlier ones, and updates itself.
-- **Presenter view** at `/<code>/present`: a large display of the join code, QR code and the current question's results.
 - **Rooms you host** are listed on the home page of the device you created them on.
 - Light and dark themes that follow the system setting.
 
@@ -35,7 +34,7 @@ backend/                 Django project
   voting/                models, API (viewsets, serializers), tests
 frontend/                React app
   src/api.js             axios client; calls /api on the same domain
-  src/pages/             Home, HostRoom, VoterRoom, Present
+  src/pages/             Home, HostRoom, VoterRoom
   src/components/        ResultBars and shared UI pieces
 ```
 
@@ -77,6 +76,8 @@ Base path: `/api/`. Host-only calls need the header `X-Host-Token: <host_token>`
 | PATCH | `/rooms/<code>/` | `{name}` | host | Rename the room |
 | DELETE | `/rooms/<code>/` | | host | Delete the room and all its votes |
 | POST | `/rooms/<code>/questions/` | `{text, options: [..]}` | host | Add a draft question (2–10 options) |
+| POST | `/rooms/<code>/questions/open-all/` | | host | Open voting on every question in the room |
+| POST | `/rooms/<code>/questions/close-all/` | | host | Close voting on every question in the room |
 | POST | `/questions/<id>/open/` | | host | Open voting |
 | POST | `/questions/<id>/close/` | | host | Close voting |
 | POST | `/questions/<id>/reset/` | | host | Clear the question's votes |

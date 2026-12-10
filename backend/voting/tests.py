@@ -88,5 +88,26 @@ class VotingApiTests(APITestCase):
         self.assertEqual(self.client.delete(f'/api/rooms/{self.code}/', **self.host).status_code, 204)
         self.assertEqual(self.client.get(f'/api/rooms/{self.code}/').status_code, 404)
 
+    def test_open_and_close_all(self):
+        self.add_question()
+        self.add_question(options=('Red', 'Blue'))
+        url = f'/api/rooms/{self.code}/questions/'
+
+        self.assertEqual(self.client.post(url + 'open-all/').status_code, 403)
+
+        res = self.client.post(url + 'open-all/', **self.host)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual([q['status'] for q in res.data['questions']], ['live', 'live'])
+        # Voters now see both questions.
+        self.assertEqual(len(self.room()['questions']), 2)
+
+        res = self.client.post(url + 'close-all/', **self.host)
+        self.assertEqual([q['status'] for q in res.data['questions']], ['closed', 'closed'])
+
+        # Reopening keeps the original opened_at.
+        first_opened = res.data['questions'][0]['opened_at']
+        res = self.client.post(url + 'open-all/', **self.host)
+        self.assertEqual(res.data['questions'][0]['opened_at'], first_opened)
+
     def test_unknown_room(self):
         self.assertEqual(self.client.get('/api/rooms/ZZZZZZ/').status_code, 404)

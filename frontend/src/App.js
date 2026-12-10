@@ -3,7 +3,6 @@ import { BrowserRouter, Link, Outlet, Route, Routes } from 'react-router-dom';
 import Home from './pages/Home';
 import HostRoom from './pages/HostRoom';
 import VoterRoom from './pages/VoterRoom';
-import Present from './pages/Present';
 import { NotFound } from './components/common';
 import './App.css';
 
@@ -37,7 +36,6 @@ function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/:code/present" element={<Present />} />
         <Route element={<Layout />}>
           <Route index element={<Home />} />
           <Route path="/:code/host" element={<HostRoom />} />

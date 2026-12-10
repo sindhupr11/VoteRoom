@@ -20,6 +20,7 @@ import ResultBars from '../components/ResultBars';
 import { ConfirmButton, ConnectionBanner, CopyButton, Loading, NotFound, StatusTag } from '../components/common';
 
 const MAX_OPTIONS = 10;
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function HostRoom() {
   const code = normalizeCode(useParams().code);
@@ -38,8 +39,13 @@ function HostRoom() {
     if (window.location.hash) window.history.replaceState(null, '', window.location.pathname);
   }, []);
 
-  const { room, setRoom, error } = useRoom(code);
+  // null, 'working' (request in flight) or 'done' (deleted, about to leave the page)
+  const [deleting, setDeleting] = useState(null);
   const [deleteError, setDeleteError] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkError, setBulkError] = useState('');
+  // Stop polling while deleting, or the 404 would replace the animation with "room not found".
+  const { room, setRoom, error } = useRoom(code, { enabled: deleting === null });
 
   useEffect(() => {
     if (room?.is_host) updateHostedRoom(code, { name: room.name });
@@ -52,8 +58,8 @@ function HostRoom() {
       <div className="notice">
         <h1 className="notice-title">You're not the host here</h1>
         <p className="lede">
-          This browser doesn't have the host key for room <span className="mono">{code}</span>. To run it from this device,
-          open the host link from the device where the room was created.
+          This browser doesn't have the host key for room <span className="mono">{code}</span>. To run it from this
+          device, open the host link from the device where the room was created.
         </p>
         <Link className="btn btn-primary" to={`/${code}`}>
           Go to the voting page
@@ -67,87 +73,155 @@ function HostRoom() {
   const addQuestion = (q) => setRoom((r) => ({ ...r, questions: [...r.questions, q] }));
 
   const deleteRoom = async () => {
+    setDeleting('working');
+    setDeleteError('');
     try {
-      await api.delete(`/rooms/${code}/`, { headers: hostHeaders(code) });
+      // Keep the animation on screen long enough to read, even when the request is instant.
+      await Promise.all([api.delete(`/rooms/${code}/`, { headers: hostHeaders(code) }), wait(1300)]);
       forgetHostedRoom(code);
-      navigate('/');
+      setDeleting('done');
+      await wait(900);
+      navigate('/', { state: { deletedRoom: room.name || code } });
     } catch (err) {
+      setDeleting(null);
       setDeleteError(errorMessage(err));
     }
   };
 
+  const bulk = async (action) => {
+    setBulkBusy(true);
+    setBulkError('');
+    try {
+      const { data } = await api.post(`/rooms/${code}/questions/${action}/`, null, { headers: hostHeaders(code) });
+      setRoom(data);
+    } catch (err) {
+      setBulkError(errorMessage(err));
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const liveCount = room.questions.filter((q) => q.status === 'live').length;
+  const notLiveCount = room.questions.length - liveCount;
 
   return (
-    <div className="host-layout">
-      <div className="host-main">
-        <RoomTitle room={room} code={code} onRenamed={setRoom} />
-        <p className="muted host-summary">
-          {room.questions.length} question{room.questions.length === 1 ? '' : 's'}
-          {liveCount > 0 && ` · ${liveCount} open for voting`}
-        </p>
-        <ConnectionBanner error={error} />
-
-        <QuestionComposer code={code} onAdded={addQuestion} />
-
-        <section aria-labelledby="questions-title">
-          <h2 id="questions-title" className="section-title">
-            Questions
-          </h2>
-          {room.questions.length === 0 ? (
-            <p className="empty">Nothing here yet. Questions you add appear here as drafts. Voters only see them once you open voting.</p>
-          ) : (
-            <ol className="question-list">
-              {room.questions.map((q, i) => (
-                <QuestionItem
-                  key={q.id}
-                  question={q}
-                  index={i}
-                  code={code}
-                  onChange={replaceQuestion}
-                  onDelete={removeQuestion}
-                />
-              ))}
-            </ol>
-          )}
-        </section>
-      </div>
-
-      <aside className="host-side">
-        <section className="ticket" aria-label="How to join">
-          <p className="eyebrow">Join at {siteHost()}</p>
-          <p className="ticket-code" aria-label={`Room code ${code.split('').join(' ')}`}>
-            {code}
+    <>
+      {deleting && <DeletingOverlay code={code} done={deleting === 'done'} />}
+      <div className={`host-layout${deleting ? ' is-deleting' : ''}`} aria-hidden={deleting ? true : undefined}>
+        <div className="host-main">
+          <RoomTitle room={room} code={code} onRenamed={setRoom} />
+          <p className="muted host-summary">
+            {room.questions.length} question{room.questions.length === 1 ? '' : 's'}
+            {liveCount > 0 && ` · ${liveCount} open for voting`}
           </p>
-          <div className="qr">
-            <QRCodeSVG value={voterLink(code)} size={152} level="M" bgColor="#ffffff" fgColor="#1d1b17" />
-          </div>
-          <div className="ticket-actions">
+          <ConnectionBanner error={error} />
+
+          <QuestionComposer code={code} onAdded={addQuestion} />
+
+          <section aria-labelledby="questions-title">
+            <div className="section-head">
+              <h2 id="questions-title" className="section-title">
+                Questions
+              </h2>
+              {room.questions.length > 1 && (
+                <div className="bulk-actions" role="group" aria-label="All questions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={bulkBusy || notLiveCount === 0}
+                    onClick={() => bulk('open-all')}
+                  >
+                    Open all{notLiveCount > 0 && ` (${notLiveCount})`}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={bulkBusy || liveCount === 0}
+                    onClick={() => bulk('close-all')}
+                  >
+                    Close all{liveCount > 0 && ` (${liveCount})`}
+                  </button>
+                </div>
+              )}
+            </div>
+            {bulkError && <p className="field-error">{bulkError}</p>}
+            {room.questions.length === 0 ? (
+              <p className="empty">
+                Nothing here yet. Questions you add appear here as drafts. Voters only see them once you open voting.
+              </p>
+            ) : (
+              <ol className="question-list">
+                {room.questions.map((q, i) => (
+                  <QuestionItem
+                    key={q.id}
+                    question={q}
+                    index={i}
+                    code={code}
+                    onChange={replaceQuestion}
+                    onDelete={removeQuestion}
+                  />
+                ))}
+              </ol>
+            )}
+          </section>
+        </div>
+
+        <aside className="host-side">
+          <section className="ticket" aria-label="How to join">
+            <p className="eyebrow">Join at {siteHost()}</p>
+            <p className="ticket-code" aria-label={`Room code ${code.split('').join(' ')}`}>
+              {code}
+            </p>
+            <div className="qr">
+              <QRCodeSVG value={voterLink(code)} size={152} level="M" bgColor="#ffffff" fgColor="#1d1b17" />
+            </div>
             <CopyButton text={voterLink(code)} label="Copy voter link" />
-            <a className="btn btn-secondary" href={`/${code}/present`} target="_blank" rel="noreferrer">
-              Presenter view
-            </a>
-          </div>
-        </section>
+          </section>
 
-        <section className="side-block">
-          <h2 className="side-title">Host on another device</h2>
-          <p className="muted small">
-            This link opens these controls anywhere. Keep it to yourself: anyone who has it can run the room.
-          </p>
-          <CopyButton text={hostLink(code, token)} label="Copy host link" />
-        </section>
+          <section className="side-block">
+            <h2 className="side-title">Host on another device</h2>
+            <p className="muted small">
+              This link opens these controls anywhere. Keep it to yourself: anyone who has it can run the room.
+            </p>
+            <CopyButton text={hostLink(code, token)} label="Copy host link" />
+          </section>
 
-        <section className="side-block">
-          <ConfirmButton
-            label="Delete room"
-            question="Delete the room and every vote?"
-            confirmLabel="Delete"
-            onConfirm={deleteRoom}
-          />
-          {deleteError && <p className="field-error">{deleteError}</p>}
-        </section>
-      </aside>
+          <section className="side-block">
+            <ConfirmButton
+              label="Delete room"
+              question="Delete the room and every vote?"
+              confirmLabel="Delete"
+              onConfirm={deleteRoom}
+              disabled={Boolean(deleting)}
+            />
+            {deleteError && <p className="field-error">{deleteError}</p>}
+          </section>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+// The room code's letters fall away while the request runs, then a "deleted" stamp lands.
+function DeletingOverlay({ code, done }) {
+  return (
+    <div className="deleting" role="status" aria-live="assertive">
+      <div className="deleting-card">
+        <div className="deleting-slot">
+          {done ? (
+            <p className="stamp deleting-stamp">Room deleted</p>
+          ) : (
+            <p className="deleting-code" aria-hidden="true">
+              {code.split('').map((ch, i) => (
+                <span key={i} style={{ '--i': i, '--tilt': `${(i % 2 ? 1 : -1) * (8 + i * 3)}deg` }}>
+                  {ch}
+                </span>
+              ))}
+            </p>
+          )}
+        </div>
+        <p className="deleting-label">{done ? 'Taking you back home…' : `Deleting room ${code}…`}</p>
+      </div>
     </div>
   );
 }

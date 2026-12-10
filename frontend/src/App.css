@@ -449,32 +449,6 @@
   white-space: nowrap;
 }
 
-.results-lg {
-  gap: var(--s5);
-}
-
-.results-lg .result {
-  grid-template-columns: 48px 1fr;
-  gap: var(--s4);
-}
-
-.results-lg .result-letter {
-  width: 48px;
-  height: 48px;
-  font-size: var(--step-1);
-}
-
-.results-lg .result-line {
-  font-size: var(--step-3);
-  min-height: 48px;
-  padding-top: 0;
-}
-
-.results-lg .result-track {
-  height: 22px;
-  margin-top: var(--s2);
-}
-
 /* ---------- Home ---------- */
 
 .home {
@@ -745,12 +719,6 @@
   line-height: 0;
 }
 
-.ticket-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s2);
-}
-
 .side-block {
   display: grid;
   gap: var(--s2);
@@ -773,6 +741,154 @@
     position: sticky;
     top: var(--s5);
   }
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  margin-bottom: var(--s3);
+}
+
+.section-head .section-title {
+  margin-bottom: 0;
+}
+
+.bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+/* ---------- Deleting a room ---------- */
+
+.host-layout {
+  transition: opacity 500ms ease, filter 500ms ease, transform 500ms ease;
+}
+
+.host-layout.is-deleting {
+  opacity: 0.2;
+  filter: grayscale(1);
+  transform: scale(0.98);
+  pointer-events: none;
+}
+
+.deleting {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: var(--s5);
+  animation: fade-in 200ms ease both;
+}
+
+.deleting-card {
+  display: grid;
+  justify-items: center;
+  gap: var(--s4);
+  min-width: min(340px, 100%);
+  padding: var(--s6) var(--s7);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 2px dashed var(--line-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.15);
+}
+
+/* Fixed-height slot so the card doesn't jump when the stamp replaces the code. */
+.deleting-slot {
+  display: grid;
+  place-items: center;
+  height: 64px;
+}
+
+/* The code's letters drop away one at a time, like a ticket being torn up. */
+.deleting-code {
+  display: flex;
+  gap: 0.12em;
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: var(--step-4);
+  line-height: 1;
+}
+
+.deleting-code span {
+  display: inline-block;
+  animation: letter-fall 650ms cubic-bezier(0.55, 0, 0.8, 0.3) both;
+  animation-delay: calc(var(--i) * 110ms + 200ms);
+}
+
+.deleting-label {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.deleting-card .deleting-stamp {
+  justify-self: center;
+  padding: var(--s1) var(--s4);
+  font-size: var(--step-1);
+  animation: stamp-in 320ms cubic-bezier(0.2, 1.5, 0.4, 1) both;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes letter-fall {
+  to {
+    transform: translateY(1.4em) rotate(var(--tilt));
+    opacity: 0;
+  }
+}
+
+@keyframes stamp-in {
+  from {
+    transform: scale(1.8) rotate(-12deg);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1) rotate(-2deg);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .host-layout {
+    transition: opacity 300ms ease;
+  }
+
+  .host-layout.is-deleting {
+    transform: none;
+  }
+
+  .deleting-code span {
+    animation-name: fade-out;
+  }
+
+  .deleting-card .deleting-stamp {
+    animation-name: fade-in;
+  }
+
+  @keyframes fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+}
+
+.deleted-note {
+  grid-column: 1 / -1;
+  justify-self: start;
+  padding: var(--s2) var(--s4);
+  border-radius: var(--radius);
+  background: var(--paper-sunk);
+  font-weight: 500;
+  animation: fade-in 400ms ease both;
 }
 
 /* ---------- Voter ---------- */
@@ -926,86 +1042,6 @@
 
 .past-question .question-text {
   font-size: var(--step-1);
-}
-
-/* ---------- Presenter ---------- */
-
-.present {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  padding: var(--s6) clamp(var(--s5), 5vw, var(--s8));
-}
-
-.present-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--s5);
-  padding-bottom: var(--s5);
-  border-bottom: 2px dashed var(--line-strong);
-}
-
-.present-join {
-  margin-left: auto;
-  font-size: var(--step-2);
-  text-align: right;
-}
-
-.present-code {
-  display: inline-block;
-  margin-left: var(--s2);
-  padding: 0 var(--s3);
-  font-family: var(--font-mono);
-  font-weight: 500;
-  font-size: var(--step-4);
-  letter-spacing: 0.15em;
-  color: var(--stamp);
-  vertical-align: middle;
-}
-
-.present-main {
-  flex: 1;
-  width: 100%;
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: var(--s7) 0;
-  display: grid;
-  gap: var(--s5);
-  align-content: center;
-}
-
-.present-question {
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: clamp(var(--step-4), 5vw, 4.5rem);
-  line-height: 1.05;
-  letter-spacing: -0.02em;
-}
-
-.present-total {
-  font-family: var(--font-mono);
-  font-size: var(--step-1);
-  color: var(--ink-soft);
-}
-
-.present-banner {
-  align-self: center;
-}
-
-@media (max-width: 700px) {
-  .present-bar {
-    flex-wrap: wrap;
-  }
-
-  .present-join {
-    margin-left: 0;
-    text-align: left;
-    font-size: var(--step-1);
-  }
-
-  .qr-present {
-    display: none;
-  }
 }
 
 /* ---------- Small screens ---------- */

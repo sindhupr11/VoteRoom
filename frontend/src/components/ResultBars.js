@@ -2,14 +2,14 @@ import React from 'react';
 import { letter } from '../api';
 
 // Options with their results. Counts are hidden (null) until the viewer may see them.
-function ResultBars({ question, large = false }) {
+function ResultBars({ question }) {
   const { options, my_vote: myVote, total_votes: total } = question;
   // Drafts have no results yet, so just list the options.
   const visible = question.results_visible && question.status !== 'draft';
   const top = Math.max(0, ...options.map((o) => o.votes_count || 0));
 
   return (
-    <ol className={`results${large ? ' results-lg' : ''}`}>
+    <ol className="results">
       {options.map((o, i) => {
         const count = o.votes_count || 0;
         const pct = visible && total ? Math.round((count / total) * 100) : 0;

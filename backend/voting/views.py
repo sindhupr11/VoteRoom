@@ -95,6 +95,21 @@ def add_question(request, code):
     )
 
 
+@api_view(['POST'])
+def room_questions_action(request, code, action):
+    """POST /api/rooms/<code>/questions/<open-all|close-all>/ (host only): every question at once."""
+    room = get_room(code)
+    require_host(request, room)
+    questions = Question.objects.filter(room=room)
+    with transaction.atomic():
+        if action == 'open-all':
+            questions.filter(opened_at__isnull=True).update(opened_at=timezone.now())
+            questions.update(is_live=True)
+        else:
+            questions.update(is_live=False)
+    return room_response(request, get_room(code))
+
+
 def get_hosted_question(request, pk):
     question = get_object_or_404(Question.objects.select_related('room'), pk=pk)
     require_host(request, question.room)
