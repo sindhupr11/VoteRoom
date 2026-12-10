@@ -1,10 +1,10 @@
 # VoteRoom
 
-Anonymous, real-time voting for small groups. A host creates a room, adds multiple-choice questions, and opens them for voting one at a time. Voters join with a link, and nobody signs in.
+Anonymous, real-time voting for small groups. A host creates a room, adds multiple-choice questions, and opens them for voting. Voters join with a code or link, and nobody signs in.
 
-- **Frontend:** React (Create React App)
-- **Backend:** Django + Django REST Framework
-- **Hosting:** Vercel, as one project. The React build is served as static files, and Django runs as a Python serverless function on `/api`. Data lives in Postgres.
+Live at **https://vote-room-one.vercel.app**
+
+Built with React on the frontend and Django REST Framework on the backend.
 
 ## How it works
 
@@ -61,7 +61,7 @@ npm install
 npm start
 ```
 
-The dev server proxies `/api` requests to `http://localhost:8000`, so the setup works the same way as on Vercel. Locally the backend uses a SQLite file, `backend/db.sqlite3`.
+The dev server proxies `/api` requests to the backend. Locally, data is stored in a SQLite file, `backend/db.sqlite3`.
 
 Run the backend tests with `python manage.py test` inside `backend/`.
 
@@ -85,45 +85,6 @@ Base path: `/api/`. Host-only calls need the header `X-Host-Token: <host_token>`
 | POST | `/votes/` | `{option, voter_id}` | anyone | Vote. Returns 400 if voting is closed and 409 if this voter already voted. |
 
 Visibility rules: voters never see draft questions. Vote counts on an open question come back as `null` until the requesting voter has voted.
-
-## Deploy to Vercel
-
-1. **Import the repo.** In Vercel, choose **Add New → Project** and import this repository. Leave **Root Directory** as the repo root. Build settings come from `vercel.json`, so don't override them.
-2. **Add a database.** In the project, open **Storage → Create Database**, choose a Postgres provider (e.g. Neon) and connect it to the project. This sets `DATABASE_URL` automatically.
-3. **Set the secret key.** Under **Settings → Environment Variables**, add `DJANGO_SECRET_KEY` with a long random value. You can generate one with:
-   ```bash
-   python -c "import secrets; print(secrets.token_urlsafe(50))"
-   ```
-4. **Deploy**, or redeploy if the first build ran before steps 2–3. Every push to `main` deploys again after that.
-
-Tables are created automatically: the function runs any pending migrations on cold start.
-
-### Environment variables
-
-| Variable | Required | Purpose |
-| --- | --- | --- |
-| `DJANGO_SECRET_KEY` | yes | Django secret key. The app refuses to start on Vercel without it. |
-| `DATABASE_URL` | yes | Postgres connection string, set by the Vercel storage integration (`POSTGRES_URL` also works). |
-| `DJANGO_ALLOWED_HOSTS` | no | Custom domains, comma-separated. Vercel's own `*.vercel.app` URLs are allowed automatically. |
-| `DJANGO_DEBUG` | no | Defaults to `False` on Vercel. |
-| `DJANGO_AUTO_MIGRATE` | no | Set to `0` to stop migrations from running on cold start. |
-
-### Django admin (optional)
-
-The admin is at `/admin/`. Vercel has no shell, so create an admin user from your machine against the production database:
-
-```bash
-cd backend
-DATABASE_URL="<connection string from Vercel>" python manage.py createsuperuser
-```
-
-### How the routing works
-
-| Path | Served by |
-| --- | --- |
-| `/api/*`, `/admin/*`, `/django-static/*` | Django (`api/index.py`) |
-| files in `frontend/build` | Vercel static hosting |
-| everything else | `index.html`, so React Router handles the URL |
 
 ## Limitations
 
